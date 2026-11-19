@@ -81,77 +81,86 @@ impl MprisService {
         let connection = Connection::session().await?;
         let proxy = zbus::fdo::DBusProxy::new(&connection).await?;
 
+        let name_owner_changed = proxy.receive_name_owner_changed().await?;
+
         for name in proxy.list_names().await? {
-            if name.starts_with("org.mpris.MediaPlayer2")
-                && !self
-                    .inner
-                    .players
-                    .lock()
-                    .unwrap()
-                    .contains_key(&name.to_string())
-            {
-                self.init_player(&name).await;
+            if name.starts_with("org.mpris.MediaPlayer2") && !self.has_player(&name) {
+                self.init_player(&connection, &name).await;
             }
         }
 
         let service = self.clone();
-        tokio::spawn(async move { service.listen_dbus_changes(proxy).await });
+        tokio::spawn(async move {
+            service
+                .listen_dbus_changes(connection, name_owner_changed)
+                .await
+        });
 
         Ok(())
     }
 
-    async fn listen_dbus_changes(&self, proxy: zbus::fdo::DBusProxy<'_>) -> Result<()> {
-        while let Some(event) = proxy.receive_name_owner_changed().await?.next().await {
-            if let Some(args) = event.args().ok()
-                && let name = args.name.to_string()
-                && name.starts_with("org.mpris.MediaPlayer2")
+    async fn listen_dbus_changes(
+        &self,
+        connection: Connection,
+        mut stream: zbus::fdo::NameOwnerChangedStream,
+    ) {
+        while let Some(event) = stream.next().await {
+            let Ok(args) = event.args() else { continue };
+            let name = args.name.to_string();
+
+            if !name.starts_with("org.mpris.MediaPlayer2") {
+                continue;
+            }
+
+            if args.old_owner().is_some()
+                && let Some(handle) = self.remove_player(&name)
             {
-                match (&**args.old_owner(), &**args.new_owner()) {
-                    (None, Some(_new_owner)) => {
-                        // Name acquired
-                        if let Some(handle) = self.init_player(&name).await {
-                            self.inner.events.player_added.emit(&handle);
-                        }
-                    }
+                self.inner.events.player_removed.emit(&handle);
+                handle.inner.events.removed.emit(&());
+            }
 
-                    (Some(_old_owner), None) => {
-                        // Name lost
-                        if let Some(handle) = self.remove_player(&name) {
-                            self.inner.events.player_removed.emit(&handle);
-                            handle.inner.events.removed.emit(&());
-                        }
-                    }
-
-                    (Some(_), Some(_)) => {}
-
-                    (None, None) => {
-                        // Should not normally happen for NameOwnerChanged
-                    }
-                }
+            if args.new_owner().is_some()
+                && !self.has_player(&name)
+                && let Some(handle) = self.init_player(&connection, &name).await
+            {
+                self.inner.events.player_added.emit(&handle);
             }
         }
-        Ok(())
+    }
+
+    fn has_player(&self, name: &str) -> bool {
+        self.inner.players.lock().unwrap().contains_key(name)
     }
 
     fn remove_player(&self, name: &str) -> Option<PlayerHandle> {
-        Some(PlayerHandle::new(
-            self.inner.players.lock().unwrap().remove(name)?,
-        ))
+        let player = self.inner.players.lock().unwrap().remove(name)?;
+        player.stop();
+        Some(PlayerHandle::new(player))
     }
 
-    async fn init_player(&self, name: &str) -> Option<PlayerHandle> {
-        let player = Player::new(name.to_string(), self.inner.cache_dir.clone())
-            .await
-            .ok()?;
+    async fn init_player(&self, connection: &Connection, name: &str) -> Option<PlayerHandle> {
+        let player = Player::new(
+            name.to_string(),
+            connection.clone(),
+            self.inner.cache_dir.clone(),
+        )
+        .await
+        .ok()?;
+
         let shared = Arc::new(player);
-        let clone = shared.clone();
-        self.inner
+
+        let old = self
+            .inner
             .players
             .lock()
             .unwrap()
-            .insert(name.to_string(), shared);
+            .insert(name.to_string(), shared.clone());
 
-        Some(PlayerHandle::new(clone))
+        if let Some(old) = old {
+            old.stop();
+        }
+
+        Some(PlayerHandle::new(shared))
     }
 
     /// Returns the currently running players.
@@ -222,5 +231,30 @@ mod tests {
 
         tokio::time::sleep(Duration::from_secs(1)).await;
         assert_eq!(service.players().len(), 0);
+    }
+
+    #[tokio::test]
+    async fn test_removed_player_stops_syncing() {
+        let ctx = TestContext::new().await;
+        let service = MprisService::new();
+        service.run().await.unwrap();
+
+        let player_info = ctx.run_player().await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+
+        let handle = service.players().pop().unwrap();
+        let updates = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let updates_clone = updates.clone();
+
+        handle.properties.position.changed.connect(move |_| {
+            updates_clone.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        });
+
+        ctx.drop_player(&player_info.name).await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+
+        updates.store(0, std::sync::atomic::Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(updates.load(std::sync::atomic::Ordering::SeqCst), 0);
     }
 }

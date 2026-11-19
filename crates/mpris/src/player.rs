@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::task::AbortHandle;
 use tokio::time::MissedTickBehavior;
 use url::Url;
 use uuid::Uuid;
@@ -165,12 +166,22 @@ pub(crate) struct Player {
     connection: Connection,
     properties: Arc<PlayerOwnerProperties>,
     pub(crate) events: PlayerOwnerEvents,
+
+    tasks: Vec<AbortHandle>,
+}
+
+impl Drop for Player {
+    fn drop(&mut self) {
+        self.stop();
+    }
 }
 
 impl Player {
-    pub(crate) async fn new(name: String, cache_dir: Option<PathBuf>) -> Result<Self> {
-        let connection = Connection::session().await?;
-
+    pub(crate) async fn new(
+        name: String,
+        connection: Connection,
+        cache_dir: Option<PathBuf>,
+    ) -> Result<Self> {
         let media_player_proxy = media_player_proxy(&connection, &name).await?;
         let player_proxy = player_proxy(&connection, &name).await?;
 
@@ -245,19 +256,12 @@ impl Player {
             metadata: PropertyOwner::new(metadata),
         });
 
-        let obj = Player {
-            name: name.clone(),
-            connection: connection.clone(),
-            properties: properties.clone(),
-            events: PlayerOwnerEvents::default(),
-        };
-
         let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
 
         let name_clone = name.clone();
         let connection_clone = connection.clone();
         let properties_clone = properties.clone();
-        tokio::spawn(async move {
+        let listener = tokio::spawn(async move {
             if let Err(e) = Self::listen_properties_change(
                 connection_clone,
                 name_clone,
@@ -273,13 +277,32 @@ impl Player {
 
         ready_rx.await?;
 
-        tokio::spawn(async move {
-            if let Err(e) = Self::track_position(connection, name, properties).await {
-                eprintln!("Position tracker failed failed: {e:?}");
+        let name_clone = name.clone();
+        let connection_clone = connection.clone();
+        let properties_clone = properties.clone();
+        let position_tracker = tokio::spawn(async move {
+            if let Err(e) =
+                Self::track_position(connection_clone, name_clone, properties_clone).await
+            {
+                eprintln!("Position tracker failed: {e:?}");
             }
         });
 
-        Ok(obj)
+        Ok(Player {
+            name,
+            connection,
+            properties,
+            events: PlayerOwnerEvents::default(),
+            tasks: vec![listener.abort_handle(), position_tracker.abort_handle()],
+        })
+    }
+
+    // Stops all the tasks launched in the background to avoid
+    // syncing properties of closed players
+    pub(crate) fn stop(&self) {
+        for task in &self.tasks {
+            task.abort();
+        }
     }
 
     async fn listen_properties_change(
@@ -762,7 +785,8 @@ mod tests {
     use crate::test_utils::*;
 
     async fn init_handle_with_cache(name: String, cache_dir: Option<PathBuf>) -> PlayerHandle {
-        let player = Player::new(name, cache_dir).await.unwrap();
+        let connection = Connection::session().await.unwrap();
+        let player = Player::new(name, connection, cache_dir).await.unwrap();
         PlayerHandle::new(Arc::new(player))
     }
 

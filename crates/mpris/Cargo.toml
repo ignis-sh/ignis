@@ -5,7 +5,7 @@ edition = "2024"
 license.workspace = true
 
 [dependencies]
-zbus = "5.19.0"
+zbus = { version = "5.19.0", default-features = false, features = ["tokio"] }
 thiserror = "2.0.17"
 tokio.workspace = true
 futures-util = "0.3.34"
