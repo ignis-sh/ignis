@@ -1,4 +1,5 @@
 {
+  callPackage,
   pythonPackages,
   rustPlatform,
   pkg-config,
@@ -26,6 +27,10 @@ pythonPackages.buildPythonPackage {
   buildInputs = [
     glib
     gdk-pixbuf
+  ];
+
+  dependencies = [
+    (callPackage ../py-ignis-core {inherit pythonPackages;})
   ];
 
   buildAndTestSubdir = "crates/py-mpris";

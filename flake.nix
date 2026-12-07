@@ -49,6 +49,12 @@
       ignis-notifications-glib = pkgs.callPackage ./crates/notifications_glib {};
 
       python313Packages = {
+        ignis-core =
+          mkPythonPkg
+          pkgs
+          pkgs.python313Packages
+          ./crates/py-ignis-core;
+
         ignis-applications =
           mkPythonPkg
           pkgs
@@ -69,6 +75,12 @@
       };
 
       python314Packages = {
+        ignis-core =
+          mkPythonPkg
+          pkgs
+          pkgs.python314Packages
+          ./crates/py-ignis-core;
+
         ignis-applications =
           mkPythonPkg
           pkgs

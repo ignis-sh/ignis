@@ -62,7 +62,7 @@ impl PositionTracker {
 /// They are kept in sync with the player. A property the player doesn't provide has the default
 /// value of its type (e.g. `false` or an empty string).
 #[derive(Properties)]
-#[properties(handle = PlayerHandleProperties, export = player_properties)]
+#[properties(handle = PlayerHandleProperties)]
 struct PlayerOwnerProperties {
     /// Whether the player can be closed with `quit`.
     can_quit: PropertyOwner<bool>,
@@ -155,7 +155,7 @@ struct PlayerOwnerProperties {
 
 /// Events of a [`PlayerHandle`].
 #[derive(Events, Default)]
-#[events(handle = PlayerHandleEvents, export = player_events)]
+#[events(handle = PlayerHandleEvents)]
 pub(crate) struct PlayerOwnerEvents {
     /// Emitted when the player disappears from the bus, e.g. when it is closed.
     pub(crate) removed: EventOwner<()>,

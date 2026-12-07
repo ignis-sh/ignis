@@ -2,11 +2,11 @@ use proc_macro::TokenStream;
 use quote::quote;
 use syn::{Data, DeriveInput, Fields, Ident, PathArguments, Type, parse_macro_input};
 
-/// Generates a handle struct and an exported property list for a struct of `PropertyOwner`s.
+/// Generates a handle struct for a struct of `PropertyOwner`s.
 ///
 /// ```ignore
 /// #[derive(Properties)]
-/// #[properties(handle = PlayerHandleProperties, export = player_properties)]
+/// #[properties(handle = PlayerHandleProperties)]
 /// struct PlayerOwnerProperties {
 ///     volume: PropertyOwner<f64>,
 /// }
@@ -15,12 +15,8 @@ use syn::{Data, DeriveInput, Fields, Ident, PathArguments, Type, parse_macro_inp
 /// Generates:
 /// - `pub struct PlayerHandleProperties { pub volume: Property<f64> }`
 /// - `PlayerOwnerProperties::handle(&self) -> PlayerHandleProperties`
-/// - `#[macro_export] macro_rules! player_properties`, which calls the passed macro with the
-///   property names: `player_properties!(some::macro, args...)` expands to
-///   `some::macro! { args... ; volume }`.
 ///
-/// Doc comments on the struct and its fields are copied to the handle struct and passed along
-/// with the property names, so the invoked macro can reuse them.
+/// Doc comments on the struct and its fields are copied to the handle struct.
 #[proc_macro_derive(Properties, attributes(properties))]
 pub fn derive_properties(input: TokenStream) -> TokenStream {
     let kind = Kind {
@@ -39,11 +35,11 @@ pub fn derive_properties(input: TokenStream) -> TokenStream {
     }
 }
 
-/// Generates a handle struct and an exported event list for a struct of `EventOwner`s.
+/// Generates a handle struct for a struct of `EventOwner`s.
 ///
 /// ```ignore
 /// #[derive(Events)]
-/// #[events(handle = MprisServiceEvents, export = mpris_service_events)]
+/// #[events(handle = MprisServiceEvents)]
 /// struct MprisServiceOwnerEvents {
 ///     player_added: EventOwner<PlayerHandle>,
 /// }
@@ -52,12 +48,8 @@ pub fn derive_properties(input: TokenStream) -> TokenStream {
 /// Generates:
 /// - `pub struct MprisServiceEvents { pub player_added: Event<PlayerHandle> }`
 /// - `MprisServiceOwnerEvents::handle(&self) -> MprisServiceEvents`
-/// - `#[macro_export] macro_rules! mpris_service_events`, which calls the passed macro with the
-///   event names: `mpris_service_events!(some::macro, args...)` expands to
-///   `some::macro! { args... ; player_added }`.
 ///
-/// Doc comments on the struct and its fields are copied to the handle struct and passed along
-/// with the event names, so the invoked macro can reuse them.
+/// Doc comments on the struct and its fields are copied to the handle struct.
 #[proc_macro_derive(Events, attributes(events))]
 pub fn derive_events(input: TokenStream) -> TokenStream {
     let kind = Kind {
@@ -96,18 +88,14 @@ fn expand(input: DeriveInput, kind: &Kind) -> syn::Result<proc_macro2::TokenStre
     let derive = kind.derive;
 
     let mut handle: Option<Ident> = None;
-    let mut export: Option<Ident> = None;
 
     for attr in input.attrs.iter().filter(|a| a.path().is_ident(attr_name)) {
         attr.parse_nested_meta(|meta| {
             if meta.path.is_ident("handle") {
                 handle = Some(meta.value()?.parse()?);
                 Ok(())
-            } else if meta.path.is_ident("export") {
-                export = Some(meta.value()?.parse()?);
-                Ok(())
             } else {
-                Err(meta.error("expected `handle` or `export`"))
+                Err(meta.error("expected `handle`"))
             }
         })?;
     }
@@ -142,7 +130,6 @@ fn expand(input: DeriveInput, kind: &Kind) -> syn::Result<proc_macro2::TokenStre
 
     let mut handle_fields = Vec::new();
     let mut handle_inits = Vec::new();
-    let mut names = Vec::new();
 
     for field in fields {
         let name = field.ident.as_ref().unwrap();
@@ -158,29 +145,9 @@ fn expand(input: DeriveInput, kind: &Kind) -> syn::Result<proc_macro2::TokenStre
             pub #name: #handle_ty #args
         });
         handle_inits.push(quote! { #name: self.#name.#return_fn() });
-        // Doc comments are passed along with the name, so bindings can document generated items.
-        names.push(quote! { #(#docs)* #name });
     }
 
     let handle_docs = input.attrs.iter().filter(|a| a.path().is_ident("doc"));
-
-    let export_macro = export.map(|export| {
-        let export_doc = format!(
-            "Calls the given macro with the list of {attr_name} of [`{handle}`].\n\n\
-             `{export}!(some::macro, args...)` expands to `some::macro! {{ args... ; names... }}`, \
-             where each name is preceded by its doc comments."
-        );
-
-        quote! {
-            #[doc = #export_doc]
-            #[macro_export]
-            macro_rules! #export {
-                ($($cb:ident)::+ , $($args:tt)*) => {
-                    $($cb)::+ ! { $($args)* ; #(#names),* }
-                };
-            }
-        }
-    });
 
     Ok(quote! {
         #(#handle_docs)*
@@ -197,8 +164,6 @@ fn expand(input: DeriveInput, kind: &Kind) -> syn::Result<proc_macro2::TokenStre
                 }
             }
         }
-
-        #export_macro
     })
 }
 

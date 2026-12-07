@@ -13,5 +13,5 @@ pyo3 = { version = "0.29.0", features = ["experimental-inspect", "multiple-pymet
 mpris = { path = "../mpris" }
 pyo3-async-runtimes = { version = "0.29.0", features = ["tokio-runtime"] }
 ignis-core = { path = "../ignis-core" }
-py-shared-ignis-core = { path = "../py-shared-ignis-core" }
+py-ignis-core = { path = "../py-ignis-core" }
 zbus = { version = "5.19.0", default-features = false, features = ["tokio"] }

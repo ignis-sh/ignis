@@ -9,7 +9,7 @@ use zbus::Connection;
 
 /// Events of [`MprisService`].
 #[derive(Events, Default)]
-#[events(handle = MprisServiceEvents, export = mpris_service_events)]
+#[events(handle = MprisServiceEvents)]
 struct MprisServiceOwnerEvents {
     /// Emitted with the new player when a player appears on the bus.
     ///

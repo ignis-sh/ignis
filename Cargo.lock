@@ -2065,23 +2065,33 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d55d956fa96f5ec02be2e13af0e20391a5aa83d6a074e3ad368959d0fab299ea"
 
 [[package]]
+name = "py-ignis-core"
+version = "0.1.0"
+dependencies = [
+ "ignis-core",
+ "py-ignis-core-proc",
+ "pyo3",
+]
+
+[[package]]
+name = "py-ignis-core-proc"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "py-mpris"
 version = "0.1.0"
 dependencies = [
  "ignis-core",
  "mpris",
- "py-shared-ignis-core",
+ "py-ignis-core",
  "pyo3",
  "pyo3-async-runtimes",
  "zbus",
-]
-
-[[package]]
-name = "py-shared-ignis-core"
-version = "0.1.0"
-dependencies = [
- "ignis-core",
- "pyo3",
 ]
 
 [[package]]

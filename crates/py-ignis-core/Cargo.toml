@@ -1,5 +1,5 @@
 [package]
-name = "py-shared-ignis-core"
+name = "py-ignis-core"
 version = "0.1.0"
 edition = "2024"
 license.workspace = true
@@ -7,3 +7,4 @@ license.workspace = true
 [dependencies]
 pyo3 = { version = "0.29.0", features = ["experimental-inspect"] }
 ignis-core = { path = "../ignis-core" }
+py-ignis-core-proc = { path = "../py-ignis-core-proc" }

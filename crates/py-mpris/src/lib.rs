@@ -4,8 +4,8 @@ use pyo3::prelude::*;
 /// [MPRIS D-Bus Interface Specification](https://specifications.freedesktop.org/mpris/latest/).
 ///
 /// [`MprisService`][] watches the session bus for players. Each player is exposed as a
-/// [`Player`][], whose state is kept in sync with the player and exposed as observable
-/// [`Property`][] objects.
+/// [`Player`][], whose properties are kept in sync with the player. Changes are observed by
+/// registering callbacks with the `connect_*` methods.
 ///
 /// # Example
 /// ```python
@@ -14,9 +14,9 @@ use pyo3::prelude::*;
 ///
 ///
 /// def setup_player(player: Player) -> None:
-///     print("Player:", player.identity.value)
-///     player.metadata.changed.connect(lambda metadata: print("Now playing:", metadata.title))
-///     player.removed.connect(lambda _: print("Player closed"))
+///     print("Player:", player.identity)
+///     player.connect_metadata(lambda metadata: print("Now playing:", metadata.title))
+///     player.connect_removed(lambda: print("Player closed"))
 ///
 ///
 /// async def main() -> None:
@@ -28,7 +28,7 @@ use pyo3::prelude::*;
 ///         setup_player(player)
 ///
 ///     # Players which appear later
-///     service.player_added.connect(setup_player)
+///     service.connect_player_added(setup_player)
 ///
 ///     await asyncio.Event().wait()
 ///
@@ -42,12 +42,12 @@ mod ignis_mpris {
     use mpris::MprisService as RMprisService;
     use mpris::PlaybackStatus as RPlaybackStatus;
     use mpris::PlayerHandle as RPlayerHandle;
-    use py_shared_ignis_core::ToPy;
-    use pyo3::IntoPyObjectExt;
+    use py_ignis_core::FromRust;
     use pyo3::exceptions::PyIOError;
     use pyo3::exceptions::PyOSError;
     use pyo3::exceptions::PyValueError;
     use pyo3::prelude::*;
+    use std::path::PathBuf;
     use zbus::zvariant::ObjectPath;
 
     fn to_py_err(e: mpris::Error) -> PyErr {
@@ -71,9 +71,11 @@ mod ignis_mpris {
         inner: RMetadata,
     }
 
-    impl Metadata {
-        fn from_rust(inner: RMetadata) -> Self {
-            Self { inner }
+    impl FromRust<RMetadata> for Metadata {
+        fn from_rust(value: &RMetadata) -> Self {
+            Self {
+                inner: value.clone(),
+            }
         }
     }
 
@@ -249,8 +251,8 @@ mod ignis_mpris {
         Stopped,
     }
 
-    impl From<&RLoopStatus> for LoopStatus {
-        fn from(value: &RLoopStatus) -> Self {
+    impl FromRust<RLoopStatus> for LoopStatus {
+        fn from_rust(value: &RLoopStatus) -> Self {
             match value {
                 RLoopStatus::None => Self::None,
                 RLoopStatus::Track => Self::Track,
@@ -269,8 +271,8 @@ mod ignis_mpris {
         }
     }
 
-    impl From<&RPlaybackStatus> for PlaybackStatus {
-        fn from(value: &RPlaybackStatus) -> Self {
+    impl FromRust<RPlaybackStatus> for PlaybackStatus {
+        fn from_rust(value: &RPlaybackStatus) -> Self {
             match value {
                 RPlaybackStatus::Playing => Self::Playing,
                 RPlaybackStatus::Paused => Self::Paused,
@@ -279,66 +281,137 @@ mod ignis_mpris {
         }
     }
 
-    #[pymodule_export]
-    use py_shared_ignis_core::{PyConnectionHandle, PyEvent, PyProperty};
-
-    /// Marker for implementing [`ToPy`] on types from the `mpris` crate.
-    struct Marker;
-
-    impl ToPy<Marker> for RLoopStatus {
-        fn to_py(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
-            LoopStatus::from(self).into_py_any(py)
-        }
-    }
-
-    impl ToPy<Marker> for RPlaybackStatus {
-        fn to_py(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
-            PlaybackStatus::from(self).into_py_any(py)
-        }
-    }
-
-    impl ToPy<Marker> for RMetadata {
-        fn to_py(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
-            Metadata::from_rust(self.clone()).into_py_any(py)
-        }
-    }
-
-    impl ToPy<Marker> for RPlayerHandle {
-        fn to_py(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
-            Player::from_rust(self.clone()).into_py_any(py)
-        }
-    }
-
     /// A media player.
     ///
-    /// Its properties are [`Property`][] objects which are kept in sync with the player: read the
-    /// current value with `value` and observe changes with `changed`. A property the player doesn't
-    /// provide has a default value (e.g. `False` or an empty string).
+    /// Its properties are kept in sync with the player. A property the player doesn't provide has
+    /// a default value (e.g. `False` or an empty string).
+    ///
+    /// Each property, e.g. `volume`, has a `connect_volume` method which registers a callback
+    /// called with the new value when it changes, and a `disconnect_volume` method which
+    /// unregisters it:
     ///
     /// ```python
-    /// print(player.volume.value)
-    /// player.volume.changed.connect(lambda volume: print("New volume:", volume))
+    /// print(player.volume)
+    /// handle = player.connect_volume(lambda volume: print("New volume:", volume))
+    /// player.disconnect_volume(handle)
     /// ```
     ///
-    /// Methods return awaitables and raise `OSError` if the D-Bus call fails.
+    /// Methods which call the player (e.g. [`play`][]) return awaitables and raise `OSError` if
+    /// the D-Bus call fails.
     #[pyclass]
     struct Player {
         inner: RPlayerHandle,
     }
 
-    mpris::player_properties!(
-        py_shared_ignis_core::py_properties,
-        Player,
-        inner.properties,
-        Marker
-    );
-
-    mpris::player_events!(py_shared_ignis_core::py_events, Player, inner.events);
-
-    impl Player {
-        fn from_rust(inner: RPlayerHandle) -> Self {
-            Self { inner }
+    impl FromRust<RPlayerHandle> for Player {
+        fn from_rust(value: &RPlayerHandle) -> Self {
+            Self {
+                inner: value.clone(),
+            }
         }
+    }
+
+    py_ignis_core::py_properties! {
+        Player, inner.properties;
+
+        /// Whether the player can be closed with [`quit`][].
+        can_quit: bool,
+
+        /// Whether the player can be brought to the front with [`raise_`][].
+        can_raise: bool,
+
+        /// Whether the player's fullscreen state can be changed.
+        can_set_fullscreen: bool,
+
+        /// The basename of the player's desktop entry, e.g. `"vlc"` for `vlc.desktop`.
+        ///
+        /// Empty if the player doesn't provide it.
+        desktop_entry: String,
+
+        /// Whether the player is occupying the fullscreen.
+        fullscreen: bool,
+
+        /// Whether the player has a track list.
+        has_track_list: bool,
+
+        /// A friendly name to identify the player to users, e.g. `"VLC media player"`.
+        identity: String,
+
+        /// The MIME types supported by the player, e.g. `"audio/mpeg"`.
+        supported_mime_types: Vec<String>,
+
+        /// The URI schemes supported by the player, e.g. `"file"` or `"http"`.
+        ///
+        /// A URI passed to [`open_uri`][] should use one of them.
+        supported_uri_schemes: Vec<String>,
+
+        /// Whether the player can be controlled.
+        ///
+        /// If not, calling any method will likely fail.
+        can_control: bool,
+
+        /// Whether [`next`][] is expected to skip to the next track.
+        can_go_next: bool,
+
+        /// Whether [`previous`][] is expected to skip to the previous track.
+        can_go_previous: bool,
+
+        /// Whether playback can be paused using [`pause`][] or [`play_pause`][].
+        can_pause: bool,
+
+        /// Whether playback can be started using [`play`][] or [`play_pause`][].
+        can_play: bool,
+
+        /// Whether the position can be changed using [`seek`][] and [`set_position`][].
+        can_seek: bool,
+
+        /// The current loop status. Change it with [`set_loop_status`][].
+        loop_status: LoopStatus,
+
+        /// The maximum value which [`rate`][] can take.
+        maximum_rate: f64,
+
+        /// The minimum value which [`rate`][] can take.
+        minimum_rate: f64,
+
+        /// The current playback status.
+        playback_status: PlaybackStatus,
+
+        /// The current playback rate, where `1.0` is the normal speed. Change it with
+        /// [`set_rate`][].
+        rate: f64,
+
+        /// Whether tracks are played in a random order. Change it with [`set_shuffle`][].
+        shuffle: bool,
+
+        /// The volume level, where `0.0` is muted and `1.0` is a sensible maximum. Change it with
+        /// [`set_volume`][].
+        volume: f64,
+
+        /// The metadata of the current track.
+        metadata: Metadata,
+
+        /// The current track position in microseconds.
+        ///
+        /// The position is computed locally from the last position reported by the player, the
+        /// playback status and the rate. Callbacks registered with [`connect_position`][] are
+        /// called every 200 milliseconds.
+        position: i64,
+
+        /// The path to a local copy of the current track's cover art ([`Metadata.art_url`][] of
+        /// [`metadata`][]).
+        ///
+        /// The image is downloaded (`http` and `https` URIs) or copied (`file` URIs) into the cache
+        /// directory. `None` if the cover art can't be cached.
+        cached_cover_art: Option<PathBuf>,
+    }
+
+    py_ignis_core::py_events! {
+        Player, inner.events;
+
+        /// Registers a callback which is called without arguments when the player disappears from
+        /// the bus, e.g. when it is closed.
+        removed: (),
     }
 
     #[pymethods]
@@ -530,12 +603,20 @@ mod ignis_mpris {
         inner: RMprisService,
     }
 
-    mpris::mpris_service_events!(
-        py_shared_ignis_core::py_events,
-        MprisService,
-        inner.events,
-        Marker
-    );
+    py_ignis_core::py_events! {
+        MprisService, inner.events;
+
+        /// Registers a callback which is called with the new [`Player`][] when a player appears on
+        /// the bus.
+        ///
+        /// It is not called for players that are already running when the service starts. Use
+        /// [`players`][] to get them.
+        player_added: Player,
+
+        /// Registers a callback which is called with the [`Player`][] when a player disappears from
+        /// the bus, e.g. when it is closed.
+        player_removed: Player,
+    }
 
     #[pymethods]
     impl MprisService {
@@ -548,11 +629,7 @@ mod ignis_mpris {
         /// The currently running players.
         #[getter]
         fn players(&self) -> Vec<Player> {
-            self.inner
-                .players()
-                .into_iter()
-                .map(Player::from_rust)
-                .collect()
+            self.inner.players().iter().map(Player::from_rust).collect()
         }
 
         /// Runs the service.

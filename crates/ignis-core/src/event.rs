@@ -8,6 +8,20 @@ pub struct ConnectionHandle {
     callback_id: usize,
 }
 
+impl ConnectionHandle {
+    /// Returns the ID of the callback this handle refers to.
+    pub fn id(&self) -> usize {
+        self.callback_id
+    }
+
+    /// Creates a handle from an ID returned by [`id`][Self::id].
+    ///
+    /// The handle is only meaningful for the event which produced the ID.
+    pub fn from_id(id: usize) -> Self {
+        Self { callback_id: id }
+    }
+}
+
 struct EventState<T> {
     callbacks: HashMap<usize, Arc<Callback<T>>>,
     next_id: usize,
