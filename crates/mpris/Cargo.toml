@@ -5,20 +5,20 @@ edition = "2024"
 license.workspace = true
 
 [dependencies]
-zbus = { version = "5.19.0", default-features = false, features = ["tokio"] }
-thiserror = "2.0.17"
 tokio.workspace = true
-futures-util = "0.3.34"
-ignis_events = { path = "../ignis_events" }
-ignis-core = { path = "../ignis-core" }
-futures = "0.3.34"
-serde = "1.0.229"
+zbus.workspace = true
+thiserror.workspace = true
+futures-util.workspace = true
+futures.workspace = true
+serde.workspace = true
+ignis-core.workspace = true
+uuid.workspace = true
+
 url = "2.5.8"
 directories = "6.0.0"
-uuid = { version = "1.28.0", features = ["v5"] }
 reqwest = "0.13.5"
 
 [dev-dependencies]
-fake = { version = "5.1.0", features = ["derive"] }
-rand = "0.10.3"
-tempfile = "3.27.0"
+fake.workspace = true
+rand.workspace = true
+tempfile.workspace = true

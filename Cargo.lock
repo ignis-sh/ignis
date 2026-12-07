@@ -1654,7 +1654,6 @@ dependencies = [
  "futures",
  "futures-util",
  "ignis-core",
- "ignis_events",
  "rand 0.10.3",
  "reqwest",
  "serde",
