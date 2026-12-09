@@ -64,7 +64,28 @@
         # doCheck = false;
       };
 
-      cargoArtifacts = craneLib.buildDepsOnly commonArgs;
+      # Python extension crates built into wheels by maturin
+      pythonCrates = ["py-mpris" "py_applications" "py_notifications"];
+
+      # `--manylinux off` (as nixpkgs' maturinBuildHook does) skips auditwheel
+      # repair, which would vendor some libs and drop glib from the RPATH.
+      maturinBuild = crate_name: ''
+        maturin build --offline --release --manylinux off --target-dir target --manifest-path crates/${crate_name}/Cargo.toml
+      '';
+
+      # Build dependencies through the same maturin invocation as the wheels.
+      # A workspace-wide `cargo build` unifies features across all members and
+      # lacks maturin's PYO3_* env, so its artifacts would not be reused when
+      # maturin builds a single crate. Each crate's variant lands in the same
+      # target dir, so one derivation serves all wheels
+      cargoArtifacts = craneLib.buildDepsOnly (commonArgs
+        // {
+          pname = "ignis-deps";
+          version = "0.1.0";
+          doCheck = false;
+          nativeBuildInputs = commonArgs.nativeBuildInputs ++ [pkgs.maturin];
+          buildPhaseCargoCommand = lib.concatMapStrings maturinBuild pythonCrates;
+        });
 
       individualCrateArgs =
         commonArgs
@@ -104,9 +125,7 @@
 
             # Use crane's hooks instead of overriding whole phases, so that
             # cargoArtifacts, vendored deps and pre/post hooks still apply.
-            buildPhaseCargoCommand = ''
-              maturin build --offline --release --target-dir target --manifest-path crates/${crate_name}/Cargo.toml
-            '';
+            buildPhaseCargoCommand = maturinBuild crate_name;
 
             # maturin writes no cargo build log for crane to install from.
             doNotPostBuildInstallCargoBinaries = true;
@@ -129,6 +148,9 @@
           inherit pname version dependencies;
           format = "wheel";
           src = _mkWheelPkg {inherit pname version crate_name crates;};
+          # The wheel is a zip, so Nix can't see the store paths in the .so's
+          # RPATH through it. Listing the libs here keeps them as runtime refs.
+          inherit (commonArgs) buildInputs;
           doCheck = false;
 
           unpackPhase = ''
