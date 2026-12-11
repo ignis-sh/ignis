@@ -9,9 +9,10 @@ name = "ignis_mpris"
 crate-type = ["cdylib"]
 
 [dependencies]
-pyo3 = { version = "0.29.0", features = ["experimental-inspect", "multiple-pymethods"] }
+ignis-core.workspace = true
+py-ignis-core.workspace = true
+zbus.workspace = true
+pyo3.workspace = true
+pyo3-async-runtimes.workspace = true
+
 mpris = { path = "../mpris" }
-pyo3-async-runtimes = { version = "0.29.0", features = ["tokio-runtime"] }
-ignis-core = { path = "../ignis-core" }
-py-ignis-core = { path = "../py-ignis-core" }
-zbus = { version = "5.19.0", default-features = false, features = ["tokio"] }

@@ -60,14 +60,14 @@ in {
 
   pydocbuild = pkgs.mkShell {
     packages = with pkgs; [
-      self.packages.${pkgs.system}.python314Packages.ignis-applications
-      self.packages.${pkgs.system}.python314Packages.ignis-notifications
-      self.packages.${pkgs.system}.python314Packages.ignis-mpris
+      self.packages.${pkgs.system}.ignis-applications
+      self.packages.${pkgs.system}.ignis-notifications
+      self.packages.${pkgs.system}.ignis-mpris
 
-      python314Packages.mkdocs
-      python314Packages.mkdocstrings
-      python314Packages.mkdocstrings-python
-      python314Packages.mkdocs-material
+      python313Packages.mkdocs
+      python313Packages.mkdocstrings
+      python313Packages.mkdocstrings-python
+      python313Packages.mkdocs-material
     ];
   };
 

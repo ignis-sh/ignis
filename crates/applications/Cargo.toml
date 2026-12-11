@@ -8,14 +8,14 @@ license.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
+ignis_events.workspace = true
 configparser = "3.2.0"
 notify = "8.2.0"
 nucleo-matcher = "0.3.1"
-ignis_events = { path = "../ignis_events" }
 
 [dev-dependencies]
-tempfile = "3.27.0"
-fake = "5.1.0"
-rand = "0.10.2"
-uuid = { version = "1.24.0", features = ["v4"] }
+fake.workspace = true
+tempfile.workspace = true
+rand.workspace = true
+uuid.workspace = true
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
