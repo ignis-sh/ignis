@@ -81,7 +81,7 @@ class Window(Gtk.Window, BaseWidget):
             child=widgets.Label(label='heh'),
             monitor=0,
             anchor=["top", "right"],
-            exclusive=True,
+            exclusivity="exclusive",
             layer="top",
             kb_mode="none",
             popup=False
