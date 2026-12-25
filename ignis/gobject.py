@@ -1,9 +1,16 @@
-from types import UnionType
-from gi.repository import GObject, GLib  # type: ignore
-from typing import Any, Literal, get_args, get_origin
 from collections.abc import Callable
-from ignis import is_sphinx_build, is_girepository_2_0
+from types import UnionType
+from typing import Any, Literal, get_args, get_origin
+
+from gi.repository import GLib, GObject  # type: ignore
+
+from ignis import is_girepository_2_0, is_sphinx_build
 from ignis.singleton import IgnisSingleton
+
+try:
+    from ignis_core import PropertyBinding
+except ImportError:
+    PropertyBinding = None  # type: ignore
 
 
 class Binding(GObject.Object):
@@ -112,6 +119,8 @@ class IgnisGObject(GObject.Object):
                 target_properties=value.target_properties,
                 transform=value.transform,
             )
+        elif PropertyBinding is not None and isinstance(value, PropertyBinding):
+            self.bind_property3(property_name, value)
         else:
             super().set_property(property_name, value)
 
@@ -151,6 +160,32 @@ class IgnisGObject(GObject.Object):
             target.connect(f"notify::{target_property.replace('_', '-')}", callback)
 
         callback()
+
+    def bind_property3(self, source_property: str, binding: Any) -> None:
+        """
+        Bind ``source_property`` on ``self`` to a property of a Rust-backed object.
+
+        Args:
+            source_property: The property on ``self`` to bind.
+            binding: The ``ignis_core.PropertyBinding`` returned by a ``bind_*`` method.
+        """
+        change_func = binding.change_func
+        transform = binding.transform
+
+        def process(value: Any) -> Any:
+            return transform(value) if transform else value
+
+        # Rust events are emitted outside of the main thread.
+        def callback(value: Any) -> None:
+            GLib.idle_add(self.set_property, source_property, process(value))
+
+        change_func(callback)
+
+        # change_func is the bound ``connect_PROP`` method, so the current value is ``PROP``.
+        target_property = change_func.__name__.removeprefix("connect_")
+        self.set_property(
+            source_property, process(getattr(change_func.__self__, target_property))
+        )
 
     def bind(self, property_name: str, transform: Callable | None = None) -> Binding:
         """

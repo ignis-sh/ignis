@@ -27,7 +27,10 @@ use syn::{Attribute, Field, Ident, Token, Type, parse_macro_input};
 /// - `connect_PROP_NAME(callback)`, which registers a callback called with the new value when it
 ///   changes, and returns a `ConnectionHandle`;
 ///
-/// - `disconnect_PROP_NAME(handle)`, which unregisters the callback.
+/// - `disconnect_PROP_NAME(handle)`, which unregisters the callback;
+///
+/// - `bind_PROP_NAME(transform=None)`, which returns a `PropertyBinding` holding the bound
+///   `connect_PROP_NAME` method and the optional `transform`.
 ///
 /// The listed type is the type exposed to Python. It must implement `FromRust<T>`, where `T` is
 /// the type of the Rust property. Doc comments document the getter.
@@ -240,6 +243,12 @@ fn expand_properties(input: Input) -> syn::Result<proc_macro2::TokenStream> {
             &format!("Returns a [`ConnectionHandle`][] to pass to [`{disconnect}`][]."),
         ]);
 
+        let bind = format_ident!("bind_{name}");
+        let connect_name = connect.to_string();
+        let bind_doc = doc(&[&format!(
+            "Creates a [`PropertyBinding`][] to [`{name}`][], optionally transformed by `transform`."
+        )]);
+
         methods.push(quote! {
             #(#docs)*
             #[getter]
@@ -258,6 +267,17 @@ fn expand_properties(input: Input) -> syn::Result<proc_macro2::TokenStream> {
             }
 
             #disconnect_method
+
+            #bind_doc
+            #[pyo3(signature = (transform = None))]
+            fn #bind(
+                slf: &::py_ignis_core::pyo3::Bound<'_, Self>,
+                transform: ::core::option::Option<
+                    ::py_ignis_core::pyo3::Py<::py_ignis_core::pyo3::PyAny>,
+                >,
+            ) -> ::py_ignis_core::pyo3::PyResult<::py_ignis_core::PropertyBinding> {
+                ::py_ignis_core::bind(slf.as_any(), #connect_name, transform)
+            }
         });
     }
 
